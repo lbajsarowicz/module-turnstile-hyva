@@ -22,7 +22,7 @@ jobs:
     outputs:
       matrix: ${{ steps.supported.outputs.matrix }}
     steps:
-      - uses: graycoreio/github-actions-magento2/supported-version@3e92cb2ac7fdaef21b308c1d9ad122fa05aa8a70 # v9.2.0
+      - uses: graycoreio/github-actions-magento2/supported-version@4de1565d1732187111b6d2eeb23c0ee3a9fc23b7 # v8.12.0 (Lab baseline)
         id: supported
         with:
           project: mage-os
@@ -40,29 +40,38 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: graycoreio/github-actions-magento2/setup-magento@3e92cb2ac7fdaef21b308c1d9ad122fa05aa8a70 # v9.2.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: bcmath, ctype, curl, dom, fileinfo, filter, ftp, gd, hash, iconv, intl, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, tokenizer, xmlwriter, xsl, zip
+          tools: composer:v${{ matrix.composer }}
+          coverage: none
+      # Graycore v8.12.0 forwards coverage to extensions; leave coverage unset here.
+      - uses: graycoreio/github-actions-magento2/setup-magento@4de1565d1732187111b6d2eeb23c0ee3a9fc23b7 # v8.12.0 (Lab baseline)
         id: setup-magento
         with:
           php-version: ${{ matrix.php }}
           tools: composer:v${{ matrix.composer }}
-          coverage: none
+          extensions: bcmath, ctype, curl, dom, fileinfo, filter, ftp, gd, hash, iconv, intl, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, tokenizer, xmlwriter, xsl, zip
           mode: extension
           magento_version: ${{ matrix.magento }}
           magento_repository: https://repo.mage-os.org/
       - name: Add dependency repositories to the Mage-OS root
         working-directory: ${{ steps.setup-magento.outputs.path }}
         run: |
-          # Composer ignores repositories declared by dependencies.
-          while IFS= read -r url; do
-            composer config "repositories.$(basename "$url" .git)" git "$url"
-          done < <(jq -r '.repositories[] | select(.type == "git") | .url' "$GITHUB_WORKSPACE/composer.json")
+          composer config repositories.magento2-theme-module git https://github.com/hyva-themes/magento2-theme-module.git
+          composer config repositories.magento2-default-theme git https://github.com/hyva-themes/magento2-default-theme.git
+          composer config repositories.magento2-base-layout-reset git https://github.com/hyva-themes/magento2-base-layout-reset.git
+          composer config repositories.magento2-email-module git https://github.com/hyva-themes/magento2-email-module.git
+          composer config repositories.magento2-order-cancellation-webapi git https://github.com/hyva-themes/magento2-order-cancellation-webapi.git
+          composer config repositories.magento2-mollie-theme-bundle git https://github.com/hyva-themes/magento2-mollie-theme-bundle.git
+          composer config repositories.magento2-compat-module-fallback git https://github.com/hyva-themes/magento2-compat-module-fallback.git
           composer config repositories.local path "$GITHUB_WORKSPACE"
-      - name: Require the package and its unpublished dependency
+      - name: Require the package from the checkout
         working-directory: ${{ steps.setup-magento.outputs.path }}
         run: >-
-          composer require "lbajsarowicz/module-turnstile-hyva:@dev"
-          "lbajsarowicz/module-turnstile:@dev" --no-install --no-interaction
-      - uses: graycoreio/github-actions-magento2/cache-magento@3e92cb2ac7fdaef21b308c1d9ad122fa05aa8a70 # v9.2.0
+          composer require "mage-os/module-turnstile-hyva:@dev" --no-install --no-interaction
+      - uses: graycoreio/github-actions-magento2/cache-magento@4de1565d1732187111b6d2eeb23c0ee3a9fc23b7 # v8.12.0 (Lab baseline)
         with:
           composer_cache_key: ${{ matrix.magento }}
           working-directory: ${{ steps.setup-magento.outputs.path }}
@@ -71,15 +80,15 @@ jobs:
         run: composer install --no-interaction --no-progress --prefer-dist
         env:
           COMPOSER_MIRROR_PATH_REPOS: '1'
-      - uses: graycoreio/github-actions-magento2/setup-di-compile@3e92cb2ac7fdaef21b308c1d9ad122fa05aa8a70 # v9.2.0
+      - uses: graycoreio/github-actions-magento2/setup-di-compile@4de1565d1732187111b6d2eeb23c0ee3a9fc23b7 # v8.12.0 (Lab baseline)
         with:
           path: ${{ steps.setup-magento.outputs.path }}
       - name: Run package unit tests when present
         working-directory: ${{ steps.setup-magento.outputs.path }}
         run: |
-          if [ -d vendor/lbajsarowicz/module-turnstile-hyva/Test/Unit ]; then
+          if [ -d vendor/mage-os/module-turnstile-hyva/Test/Unit ]; then
             sed -i '/<extensions>/,/<\/extensions>/d' dev/tests/unit/phpunit.xml.dist
-            vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist vendor/lbajsarowicz/module-turnstile-hyva/Test/Unit
+            vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist vendor/mage-os/module-turnstile-hyva/Test/Unit
           else
             echo 'This package currently has no PHPUnit suite.'
           fi
@@ -90,22 +99,46 @@ jobs:
           --ignore='*/_ghamagento/*' "$GITHUB_WORKSPACE"
 
   composer-audit:
-    name: Composer audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    name: Composer audit (${{ matrix.magento }}, PHP ${{ matrix.php }})
+    needs: compute-matrix
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.compute-matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
-          php-version: '8.4'
-          extensions: bcmath, gd, intl, soap, xsl, zip
-          tools: composer:v2
+          php-version: ${{ matrix.php }}
+          extensions: bcmath, ctype, curl, dom, fileinfo, filter, ftp, gd, hash, iconv, intl, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, tokenizer, xmlwriter, xsl, zip
+          tools: composer:v${{ matrix.composer }}
           coverage: none
+      # Graycore v8.12.0 forwards coverage to extensions; leave coverage unset here.
+      - uses: graycoreio/github-actions-magento2/setup-magento@4de1565d1732187111b6d2eeb23c0ee3a9fc23b7 # v8.12.0 (Lab baseline)
+        id: setup-magento
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: bcmath, ctype, curl, dom, fileinfo, filter, ftp, gd, hash, iconv, intl, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, tokenizer, xmlwriter, xsl, zip
+          tools: composer:v${{ matrix.composer }}
+          mode: extension
+          magento_version: ${{ matrix.magento }}
+          magento_repository: https://repo.mage-os.org/
       - name: Resolve dependencies without installing them
+        working-directory: ${{ steps.setup-magento.outputs.path }}
         run: |
-          composer require "lbajsarowicz/module-turnstile:@dev" --no-install --no-interaction
+          composer config repositories.magento2-theme-module git https://github.com/hyva-themes/magento2-theme-module.git
+          composer config repositories.magento2-default-theme git https://github.com/hyva-themes/magento2-default-theme.git
+          composer config repositories.magento2-base-layout-reset git https://github.com/hyva-themes/magento2-base-layout-reset.git
+          composer config repositories.magento2-email-module git https://github.com/hyva-themes/magento2-email-module.git
+          composer config repositories.magento2-order-cancellation-webapi git https://github.com/hyva-themes/magento2-order-cancellation-webapi.git
+          composer config repositories.magento2-mollie-theme-bundle git https://github.com/hyva-themes/magento2-mollie-theme-bundle.git
+          composer config repositories.magento2-compat-module-fallback git https://github.com/hyva-themes/magento2-compat-module-fallback.git
+          composer config repositories.local path "$GITHUB_WORKSPACE"
+          composer require "mage-os/module-turnstile-hyva:@dev" --no-install --no-interaction
           composer update --no-install --no-interaction --no-progress
       - name: Audit resolved dependencies
+        working-directory: ${{ steps.setup-magento.outputs.path }}
         run: composer audit --locked --no-dev --abandoned=report
