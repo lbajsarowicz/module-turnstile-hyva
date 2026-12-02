@@ -1,0 +1,17 @@
+{
+    "name": "lbajsarowicz/module-turnstile-hyva",
+    "description": "Cloudflare Turnstile captcha type for Hyvä storefronts",
+    "type": "magento2-module",
+    "license": "OSL-3.0",
+    "require": {
+        "php": "~8.2.0||~8.3.0||~8.4.0||~8.5.0",
+        "hyva-themes/magento2-theme-module": "^1.5",
+        "lbajsarowicz/module-turnstile": "*",
+        "magento/framework": "*",
+        "magento/module-re-captcha-ui": "^1.1"
+    },
+    "autoload": {
+        "files": ["registration.php"],
+        "psr-4": {"MageOS\\TurnstileHyva\\": ""}
+    }
+}
